@@ -70,5 +70,12 @@ it('seeds the super administrator permission catalog idempotently', function ():
             'products.prices.manage',
             'products.costs.view',
             'products.costs.manage',
+            'customers.view',
+            'customers.manage',
+            'customer_groups.manage',
+            'price_lists.assign',
+            'price_lists.bulk_update',
+            'price_lists.import',
+            'price_lists.export',
         );
 });
