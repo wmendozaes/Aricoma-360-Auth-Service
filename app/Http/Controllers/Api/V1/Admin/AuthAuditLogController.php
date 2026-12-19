@@ -5,10 +5,33 @@ namespace App\Http\Controllers\Api\V1\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\Admin\ListAuthAuditLogsRequest;
 use App\Models\AuthAuditLog;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class AuthAuditLogController extends Controller
 {
+    public function actors(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'max:100'],
+            'ids.*' => ['required', 'integer', 'min:1'],
+        ]);
+
+        $actors = User::query()
+            ->whereIn('id', array_unique($validated['ids']))
+            ->get(['id', 'name'])
+            ->map(fn (User $user): array => ['id' => $user->id, 'name' => $user->name])
+            ->values();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Actores de auditoría consultados.',
+            'data' => ['items' => $actors],
+            'meta' => ['request_id' => $request->attributes->get('request_id')],
+        ]);
+    }
+
     public function index(ListAuthAuditLogsRequest $request): JsonResponse
     {
         $filters = $request->validated();

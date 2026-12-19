@@ -27,7 +27,7 @@ class CreateRoleRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'code' => ['required', 'string', 'max:64', 'regex:/^[A-Z][A-Z0-9_]*$/', 'unique:roles,code'],
+            'code' => ['required', 'string', 'max:64', 'regex:/^[A-Z][A-Z0-9_]*$/', 'not_in:SUPER_ADMIN,CAJERO,SUPERVISOR_CAJA,ALMACENERO,SUPERVISOR_ALMACEN,ENCARGADO_COMPRAS,SUPERVISOR_VENTAS,ENCARGADO_COBRANZAS,CONTADOR,GERENTE_SUCURSAL,AUDITOR,ADMINISTRADOR', 'unique:roles,code'],
             'name' => ['required', 'string', 'max:120'],
             'description' => ['sometimes', 'nullable', 'string', 'max:1000'],
         ];

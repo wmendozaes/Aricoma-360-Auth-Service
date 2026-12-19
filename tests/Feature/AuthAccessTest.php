@@ -1,10 +1,12 @@
 <?php
 
+use App\Models\Menu;
 use App\Models\Permission;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\UserBranch;
 use Database\Seeders\AuthAccessSeeder;
+use Database\Seeders\PurchaseAccessSeeder;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
 
 uses(LazilyRefreshDatabase::class);
@@ -77,5 +79,29 @@ it('seeds the super administrator permission catalog idempotently', function ():
             'price_lists.bulk_update',
             'price_lists.import',
             'price_lists.export',
+            'suppliers.view',
+            'suppliers.create',
+            'purchases.view',
+            'purchases.pay',
+            'purchases.return',
         );
+});
+
+it('adds only the five purchase permissions without detaching existing grants or touching other roles', function (): void {
+    $admin = Role::factory()->create(['code' => 'SUPER_ADMIN', 'is_system' => true]);
+    $other = Role::factory()->create();
+    $existing = Permission::factory()->create();
+    $admin->permissions()->attach($existing);
+    $other->permissions()->attach($existing);
+    $menu = Menu::query()->create(['code' => 'purchases.purchases', 'label' => 'Compras', 'sort_order' => 1, 'is_active' => true]);
+    $menu->permissions()->attach($existing);
+
+    $this->seed(PurchaseAccessSeeder::class);
+    $this->seed(PurchaseAccessSeeder::class);
+
+    expect($admin->permissions)->toHaveCount(6)
+        ->and($admin->permissions->modelKeys())->toContain($existing->id)
+        ->and($menu->permissions->modelKeys())->toEqualCanonicalizing($admin->permissions->modelKeys())
+        ->and($other->permissions->modelKeys())->toBe([$existing->id]);
+    $this->assertDatabaseCount('users', 0);
 });

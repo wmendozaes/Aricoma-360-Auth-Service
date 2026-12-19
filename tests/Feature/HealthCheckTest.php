@@ -2,7 +2,6 @@
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use PDOException;
 
 it('returns readiness and preserves a valid request id', function (): void {
     $requestId = (string) Str::uuid();

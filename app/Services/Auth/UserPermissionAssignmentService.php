@@ -49,6 +49,7 @@ class UserPermissionAssignmentService
         return DB::transaction(function () use ($actorUserId, $assignments, $request, $user): array {
             $subject = User::query()->lockForUpdate()->findOrFail($user->getKey());
             $requestedPermissionIds = array_values(array_unique(array_column($assignments, 'permission_id')));
+            $subjectIsAuditor = $subject->roles()->whereIn('roles.code', ['auditor', 'AUDITOR'])->exists();
 
             if ($requestedPermissionIds !== []) {
                 $activePermissionCount = Permission::query()
@@ -59,6 +60,23 @@ class UserPermissionAssignmentService
 
                 if ($activePermissionCount !== count($requestedPermissionIds)) {
                     throw new PermissionAssignmentConflictException('A permission became inactive during assignment.');
+                }
+
+                if ($subjectIsAuditor) {
+                    $allowedPermissionIds = collect($assignments)
+                        ->where('effect', 'allow')
+                        ->pluck('permission_id')
+                        ->unique()
+                        ->values();
+                    $hasWritablePermission = Permission::query()
+                        ->whereIn('id', $allowedPermissionIds)
+                        ->where('is_active', true)
+                        ->get(['code'])
+                        ->contains(fn (Permission $permission): bool => ! $this->isReadOnlyPermission($permission->code));
+
+                    if ($hasWritablePermission) {
+                        throw new PermissionAssignmentConflictException('El usuario auditor solo puede recibir permisos de consulta.');
+                    }
                 }
             }
 
@@ -127,5 +145,13 @@ class UserPermissionAssignmentService
             'scope_id' => $scopeType === 'global' ? null : (int) $assignment->scope_id,
             'effect' => (string) $assignment->effect,
         ];
+    }
+
+    private function isReadOnlyPermission(string $code): bool
+    {
+        $action = substr($code, strrpos($code, '.') + 1);
+
+        return in_array($action, ['view', 'read', 'list', 'show', 'index', 'export'], true)
+            || in_array($code, ['customers.view', 'products.prices.view', 'products.costs.view'], true);
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\V1\Admin\ListMenusRequest;
 use App\Http\Requests\Api\V1\Admin\ReplaceMenuPermissionsRequest;
 use App\Http\Requests\Api\V1\Admin\SaveMenuRequest;
 use App\Models\Menu;
@@ -33,9 +34,12 @@ class MenuController extends Controller
         );
     }
 
-    public function adminIndex(Request $request): JsonResponse
+    public function adminIndex(ListMenusRequest $request): JsonResponse
     {
-        $menus = Menu::query()
+        $validated = $request->validated();
+
+        if (! $request->hasAny(['label', 'code', 'parent_id', 'route', 'icon', 'permissions_count', 'sort_order', 'is_active', 'page', 'per_page', 'sort'])) {
+            $menus = Menu::query()
             ->with(['permissions' => fn ($query) => $query->orderBy('permissions.code')])
             ->orderBy('parent_id')
             ->orderBy('sort_order')
@@ -65,7 +69,53 @@ class MenuController extends Controller
             ])
             ->all();
 
-        return $this->success($request, 'Menús administrables consultados.', $menus);
+            return $this->success($request, 'Menús administrables consultados.', $menus);
+        }
+
+        $sortFields = [
+            'label' => 'label',
+            'code' => 'code',
+            'parent_id' => 'parent_id',
+            'route' => 'route',
+            'icon' => 'icon',
+            'permissions_count' => 'permissions_count',
+            'sort_order' => 'sort_order',
+            'is_active' => 'is_active',
+        ];
+        $query = Menu::query()
+            ->select(['id', 'code', 'label', 'parent_id', 'route', 'icon', 'sort_order', 'is_active'])
+            ->withCount('permissions');
+
+        foreach (['label', 'code', 'route', 'icon'] as $field) {
+            $value = trim((string) ($validated[$field] ?? ''));
+            if ($value !== '') $query->where($field, 'like', '%'.$value.'%');
+        }
+        foreach (['parent_id', 'sort_order', 'is_active'] as $field) {
+            if (array_key_exists($field, $validated) && $validated[$field] !== null) {
+                $query->where($field, $validated[$field]);
+            }
+        }
+        if (array_key_exists('permissions_count', $validated) && $validated['permissions_count'] !== null) {
+            $query->has('permissions', '=', $validated['permissions_count']);
+        }
+
+        foreach ($validated['sort'] ?? ['parent_id:asc', 'sort_order:asc'] as $sort) {
+            [$field, $direction] = array_pad(explode(':', $sort, 2), 2, 'asc');
+            if (isset($sortFields[$field])) $query->orderBy($sortFields[$field], $direction);
+        }
+        $query->orderBy('id');
+
+        $menus = $query->paginate($request->integer('per_page', 10));
+
+        return $this->success($request, 'Menús administrables consultados.', [
+            'items' => $menus->items(),
+            'pagination' => [
+                'current_page' => $menus->currentPage(),
+                'last_page' => $menus->lastPage(),
+                'per_page' => $menus->perPage(),
+                'total' => $menus->total(),
+            ],
+        ]);
     }
 
     public function store(SaveMenuRequest $request, MenuAdministrationService $menus): JsonResponse

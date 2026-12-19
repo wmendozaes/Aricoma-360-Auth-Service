@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\V1\Admin\AuthAuditLogController;
 use App\Http\Controllers\Api\V1\Admin\MenuController;
 use App\Http\Controllers\Api\V1\Admin\PermissionController;
+use App\Http\Controllers\Api\V1\Admin\RoleAuthorizationLimitController;
 use App\Http\Controllers\Api\V1\Admin\RoleController;
 use App\Http\Controllers\Api\V1\Admin\UserBranchAssignmentController;
 use App\Http\Controllers\Api\V1\Admin\UserController;
@@ -12,6 +13,7 @@ use App\Http\Controllers\Api\V1\Auth\JwksController;
 use App\Http\Controllers\Api\V1\Auth\LoginController;
 use App\Http\Controllers\Api\V1\Auth\LogoutAllController;
 use App\Http\Controllers\Api\V1\Auth\LogoutController;
+use App\Http\Controllers\Api\V1\Auth\OwnPasswordController;
 use App\Http\Controllers\Api\V1\Auth\RefreshController;
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Middleware\Api\AssignRequestId;
@@ -36,6 +38,8 @@ Route::prefix('v1')
             ->name('api.v1.auth.logout_all');
 
         Route::middleware(AuthenticateAccessToken::class)->group(function (): void {
+            Route::patch('/auth/password', OwnPasswordController::class)
+                ->name('api.v1.auth.password.change');
             Route::get('/menus', [MenuController::class, 'index'])
                 ->name('api.v1.menus.index');
             Route::get('/admin/menus', [MenuController::class, 'adminIndex'])
@@ -55,9 +59,15 @@ Route::prefix('v1')
             Route::get('/audit-logs', [AuthAuditLogController::class, 'index'])
                 ->middleware(RequireAuthPermission::class.':audit.view')
                 ->name('api.v1.audit_logs.index');
+            Route::get('/audit-actors', [AuthAuditLogController::class, 'actors'])
+                ->middleware(RequireAuthPermission::class.':audit.view')
+                ->name('api.v1.audit_actors.index');
             Route::get('/roles', [RoleController::class, 'index'])
                 ->middleware(RequireAuthPermission::class.':roles.view')
                 ->name('api.v1.roles.index');
+            Route::get('/roles/options', [RoleController::class, 'options'])
+                ->middleware(RequireAuthPermission::class.':roles.view')
+                ->name('api.v1.roles.options');
             Route::get('/permissions', [PermissionController::class, 'index'])
                 ->middleware(RequireAuthPermission::class.':permissions.view')
                 ->name('api.v1.permissions.index');
@@ -68,10 +78,29 @@ Route::prefix('v1')
                 ->whereNumber('role')
                 ->middleware(RequireAuthPermission::class.':roles.update')
                 ->name('api.v1.roles.update');
+            Route::patch('/roles/{role}/activate', [RoleController::class, 'activate'])
+                ->whereNumber('role')
+                ->middleware(RequireAuthPermission::class.':roles.activate')
+                ->name('api.v1.roles.activate');
+            Route::patch('/roles/{role}/deactivate', [RoleController::class, 'deactivate'])
+                ->whereNumber('role')
+                ->middleware(RequireAuthPermission::class.':roles.deactivate')
+                ->name('api.v1.roles.deactivate');
+            Route::get('/roles/{role}/permissions', [RoleController::class, 'permissions'])
+                ->whereNumber('role')
+                ->middleware(RequireAuthPermission::class.':roles.view')
+                ->name('api.v1.roles.permissions.show');
             Route::put('/roles/{role}/permissions', [RoleController::class, 'replacePermissions'])
                 ->whereNumber('role')
                 ->middleware(RequireAuthPermission::class.':permissions.assign')
                 ->name('api.v1.roles.permissions.replace');
+            Route::get('/roles/authorization-limits', [RoleAuthorizationLimitController::class, 'index'])
+                ->middleware(RequireAuthPermission::class.':roles.view')
+                ->name('api.v1.roles.authorization_limits.index');
+            Route::put('/roles/{role}/authorization-limits', [RoleAuthorizationLimitController::class, 'upsert'])
+                ->whereNumber('role')
+                ->middleware(RequireAuthPermission::class.':roles.update')
+                ->name('api.v1.roles.authorization_limits.upsert');
             Route::get('/users', [UserController::class, 'index'])
                 ->middleware(RequireAuthPermission::class.':users.view')
                 ->name('api.v1.users.index');
@@ -82,6 +111,10 @@ Route::prefix('v1')
                 ->whereNumber('user')
                 ->middleware(RequireAuthPermission::class.':users.update')
                 ->name('api.v1.users.update');
+            Route::patch('/users/{user}/password', [UserController::class, 'resetPassword'])
+                ->whereNumber('user')
+                ->middleware(RequireAuthPermission::class.':users.update')
+                ->name('api.v1.users.password.reset');
             Route::get('/users/{user}/roles', [UserRoleAssignmentController::class, 'show'])
                 ->whereNumber('user')
                 ->middleware(RequireAuthPermission::class.':users.view')

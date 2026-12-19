@@ -6,6 +6,7 @@ use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class ReplaceUserRolesRequest extends FormRequest
@@ -26,9 +27,9 @@ class ReplaceUserRolesRequest extends FormRequest
                 'required',
                 'integer',
                 'min:1',
-                Rule::exists('roles', 'id')->where('is_active', true)->where('is_system', false),
+                Rule::exists('roles', 'id')->where('is_active', true),
             ],
-            'assignments.*.scope_type' => ['required', Rule::in(['global', 'branch'])],
+            'assignments.*.scope_type' => ['required', Rule::in(['global', 'branch', 'warehouse', 'cash'])],
             'assignments.*.scope_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
         ];
     }
@@ -59,6 +60,13 @@ class ReplaceUserRolesRequest extends FormRequest
                     );
                 }
 
+                if (in_array($scopeType, ['warehouse', 'cash'], true) && $scopeId === null) {
+                    $validator->errors()->add(
+                        "assignments.{$index}.scope_id",
+                        "El alcance {$scopeType} requiere un identificador.",
+                    );
+                }
+
                 if ($scopeType === 'global' && $scopeId !== null) {
                     $validator->errors()->add(
                         "assignments.{$index}.scope_id",
@@ -68,6 +76,16 @@ class ReplaceUserRolesRequest extends FormRequest
 
                 if (! isset($assignment['role_id']) || ! is_string($scopeType)) {
                     continue;
+                }
+
+                $roleCode = DB::table('roles')->where('id', $assignment['role_id'])->value('code');
+                if (in_array($roleCode, ['SUPER_ADMIN', 'super_admin'], true)) {
+                    if ($scopeType !== 'global' || ! $this->actorIsSuperAdmin()) {
+                        $validator->errors()->add(
+                            "assignments.{$index}.role_id",
+                            'Solo super_admin puede asignar este rol con alcance global.',
+                        );
+                    }
                 }
 
                 $key = implode(':', [
@@ -86,6 +104,19 @@ class ReplaceUserRolesRequest extends FormRequest
                 $seen[$key] = true;
             }
         });
+    }
+
+    private function actorIsSuperAdmin(): bool
+    {
+        $actorId = $this->attributes->get('auth_user_id');
+
+        return is_int($actorId) && DB::table('user_roles')
+            ->join('roles', 'roles.id', '=', 'user_roles.role_id')
+            ->where('user_roles.user_id', $actorId)
+            ->where('user_roles.scope_type', 'global')
+            ->whereIn('roles.code', ['SUPER_ADMIN', 'super_admin'])
+            ->where('roles.is_active', true)
+            ->exists();
     }
 
     protected function failedValidation(Validator $validator): void

@@ -98,6 +98,12 @@ class MenuVisibilityService
                 && in_array($permission->scope_id, $branchIds, true)) {
                 return true;
             }
+
+            if (in_array($permission->scope_type ?? null, ['warehouse', 'cash'], true)
+                && is_int($permission->scope_id ?? null)
+                && $permission->scope_id > 0) {
+                return true;
+            }
         }
 
         return false;

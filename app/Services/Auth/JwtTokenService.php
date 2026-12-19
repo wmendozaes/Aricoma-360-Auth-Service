@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Models\UserSession;
 use Firebase\JWT\JWT;
 use Illuminate\Contracts\Config\Repository;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -62,6 +63,7 @@ class JwtTokenService
             'roles' => $this->roleClaims($user),
             'permissions' => $this->permissionClaims($user),
             'branch_ids' => $this->branchIds($user),
+            'authorization_limits' => $this->authorizationLimitClaims($user),
             'iat' => $issuedAt,
             'nbf' => $issuedAt,
             'exp' => $expiresAt,
@@ -194,6 +196,72 @@ class JwtTokenService
             ->pluck('branch_id')
             ->map(static fn (int|string $branchId): int => (int) $branchId)
             ->all();
+    }
+
+    /**
+     * @return list<array{role: string, branch_id: int, action: string, maximum_percent: string|null, maximum_amount: string|null, maximum_quantity: string|null}>
+     */
+    private function authorizationLimitClaims(User $user): array
+    {
+        $roles = $user->roles()
+            ->where('roles.is_active', true)
+            ->with(['permissions' => fn ($query) => $query->where('permissions.is_active', true)])
+            ->select(['roles.id', 'roles.code'])
+            ->distinct()
+            ->orderBy('roles.code')
+            ->get()
+            ->unique('id')
+            ->values();
+        $storedLimits = DB::table('role_authorization_limits')
+            ->whereIn('role_id', $roles->pluck('id'))
+            ->orderBy('role_authorization_limits.branch_id')
+            ->orderBy('role_authorization_limits.action')
+            ->get();
+        $limitsByRoleAndScope = $storedLimits->keyBy(static fn (object $limit): string => implode(':', [
+            $limit->role_id,
+            $limit->branch_id,
+            $limit->action,
+        ]));
+        $claims = [];
+        $actions = [
+            'discount' => 'sales.discount',
+            'cancel_sale' => 'sales.cancel',
+            'inventory_adjustment' => 'inventory.adjust',
+            'cash_difference' => 'cash.reconcile',
+        ];
+
+        foreach ($roles as $role) {
+            foreach ($actions as $action => $permissionCode) {
+                if (! $role->permissions->contains('code', $permissionCode)) {
+                    continue;
+                }
+
+                $scopes = $storedLimits
+                    ->where('role_id', $role->id)
+                    ->where('action', $action)
+                    ->pluck('branch_id')
+                    ->map(static fn (int|string $branchId): int => (int) $branchId)
+                    ->unique()
+                    ->push(0)
+                    ->unique()
+                    ->sort()
+                    ->values();
+
+                foreach ($scopes as $branchId) {
+                    $limit = $limitsByRoleAndScope->get(implode(':', [$role->id, $branchId, $action]));
+                    $claims[] = [
+                        'role' => $role->code,
+                        'branch_id' => $branchId,
+                        'action' => $action,
+                        'maximum_percent' => $limit?->maximum_percent === null ? null : (string) $limit->maximum_percent,
+                        'maximum_amount' => $limit?->maximum_amount === null ? null : (string) $limit->maximum_amount,
+                        'maximum_quantity' => $limit?->maximum_quantity === null ? null : (string) $limit->maximum_quantity,
+                    ];
+                }
+            }
+        }
+
+        return $claims;
     }
 
     private function scopeId(string $scopeType, int|string $scopeId): ?int

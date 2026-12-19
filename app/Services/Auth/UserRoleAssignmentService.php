@@ -46,19 +46,50 @@ class UserRoleAssignmentService
         usort($assignments, $this->compare(...));
 
         return DB::transaction(function () use ($actorUserId, $assignments, $request, $user): array {
-            Role::query()
-                ->where('code', 'SUPER_ADMIN')
-                ->lockForUpdate()
-                ->first();
-
+            $actorCanAssignRoot = DB::table('user_roles')
+                ->join('roles', 'roles.id', '=', 'user_roles.role_id')
+                ->where('user_roles.user_id', $actorUserId)
+                ->where('user_roles.scope_type', 'global')
+                ->whereIn('roles.code', ['SUPER_ADMIN', 'super_admin'])
+                ->where('roles.is_active', true)
+                ->exists();
             $subject = User::query()->lockForUpdate()->findOrFail($user->getKey());
+            $currentAssignments = $this->assignments($subject);
             $requestedRoleIds = array_values(array_unique(array_column($assignments, 'role_id')));
+
+            $requestedRoleCodes = Role::query()->whereIn('id', $requestedRoleIds)->pluck('code');
+            if ($requestedRoleCodes->contains('auditor') && count($requestedRoleIds) > 1) {
+                throw new RoleAssignmentConflictException('El rol auditor debe asignarse sin otros roles.');
+            }
+
+            if ($requestedRoleCodes->contains('auditor')) {
+                $existingProtectedRole = ! $actorCanAssignRoot && Role::query()
+                    ->whereIn('id', array_column($currentAssignments, 'role_id'))
+                    ->where('is_system', true)
+                    ->exists();
+                $hasWritableDirectPermission = DB::table('user_permissions')
+                    ->join('permissions', 'permissions.id', '=', 'user_permissions.permission_id')
+                    ->where('user_permissions.user_id', $subject->getKey())
+                    ->where('user_permissions.effect', 'allow')
+                    ->where('permissions.is_active', true)
+                    ->get(['permissions.code'])
+                    ->contains(fn (object $permission): bool => ! $this->isReadOnlyPermission($permission->code));
+
+                if ($existingProtectedRole || $hasWritableDirectPermission) {
+                    throw new RoleAssignmentConflictException('El auditor no puede combinarse con roles protegidos ni permisos directos de escritura.');
+                }
+            }
 
             if ($requestedRoleIds !== []) {
                 $assignableRoleCount = Role::query()
                     ->whereIn('id', $requestedRoleIds)
                     ->where('is_active', true)
-                    ->where('is_system', false)
+                    ->where(function ($query) use ($actorCanAssignRoot): void {
+                        $query->where('is_system', false)->orWhereNull('is_system');
+                        if ($actorCanAssignRoot) {
+                            $query->orWhereIn('code', ['SUPER_ADMIN', 'super_admin']);
+                        }
+                    })
                     ->lockForUpdate()
                     ->count();
 
@@ -67,9 +98,11 @@ class UserRoleAssignmentService
                 }
             }
 
-            $currentAssignments = $this->assignments($subject);
-            $systemRoleIds = Role::query()
-                ->where('is_system', true)
+            $systemRolesQuery = Role::query()->where('is_system', true);
+            if ($actorCanAssignRoot) {
+                $systemRolesQuery->whereNotIn('code', ['SUPER_ADMIN', 'super_admin']);
+            }
+            $systemRoleIds = $systemRolesQuery
                 ->pluck('id')
                 ->map(static fn (int|string $id): int => (int) $id)
                 ->all();
@@ -80,6 +113,13 @@ class UserRoleAssignmentService
 
             $newAssignments = array_merge($preservedSystemAssignments, $assignments);
             usort($newAssignments, $this->compare(...));
+
+            $effectiveRoleCodes = Role::query()
+                ->whereIn('id', array_unique(array_column($newAssignments, 'role_id')))
+                ->pluck('code');
+            if ($effectiveRoleCodes->contains('auditor') && $effectiveRoleCodes->count() > 1) {
+                throw new RoleAssignmentConflictException('El rol auditor debe ser el único rol efectivo del usuario.');
+            }
 
             if ($currentAssignments === $newAssignments) {
                 return $currentAssignments;
@@ -179,5 +219,13 @@ class UserRoleAssignmentService
             'scope_type' => $scopeType,
             'scope_id' => $scopeType === 'global' ? null : (int) $assignment->scope_id,
         ];
+    }
+
+    private function isReadOnlyPermission(string $code): bool
+    {
+        $action = substr($code, strrpos($code, '.') + 1);
+
+        return in_array($action, ['view', 'read', 'list', 'show', 'index', 'export'], true)
+            || in_array($code, ['customers.view', 'products.prices.view', 'products.costs.view'], true);
     }
 }

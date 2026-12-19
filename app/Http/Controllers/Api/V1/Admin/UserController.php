@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\Admin\CreateUserRequest;
 use App\Http\Requests\Api\V1\Admin\ListUsersRequest;
+use App\Http\Requests\Api\V1\Admin\ResetUserPasswordRequest;
 use App\Http\Requests\Api\V1\Admin\UpdateUserRequest;
 use App\Models\AuthAuditLog;
 use App\Models\RefreshToken;
@@ -34,7 +35,22 @@ class UserController extends Controller
             });
         }
 
-        $users = $query->paginate($request->integer('per_page', 25));
+        foreach (['name', 'email'] as $field) {
+            $value = trim((string) ($validated[$field] ?? ''));
+            if ($value !== '') {
+                $query->where($field, 'like', '%'.$value.'%');
+            }
+        }
+
+        if (array_key_exists('is_active', $validated) && $validated['is_active'] !== null) {
+            $activeValue = $validated['is_active'];
+            if (is_string($activeValue)) {
+                $activeValue = in_array(strtolower(trim($activeValue)), ['active', 'true', '1'], true);
+            }
+            $query->where('is_active', $activeValue);
+        }
+
+        $users = $query->paginate($request->integer('per_page', 10));
 
         return response()->json([
             'success' => true,
@@ -139,6 +155,32 @@ class UserController extends Controller
     public function activate(Request $request, string $user): JsonResponse
     {
         return $this->changeStatus($request, $user, true);
+    }
+
+    public function resetPassword(ResetUserPasswordRequest $request, string $user): JsonResponse
+    {
+        $actorUserId = $this->actorUserId($request);
+        $password = $request->validated('password');
+
+        $subject = DB::transaction(function () use ($actorUserId, $password, $request, $user): ?User {
+            $subject = User::query()->lockForUpdate()->find($user);
+            if ($subject === null) return null;
+
+            $subject->password = $password;
+            $subject->saveOrFail();
+            $now = now();
+            RefreshToken::query()->where('user_id', $subject->getKey())->whereNull('revoked_at')->update(['revoked_at' => $now]);
+            UserSession::query()->where('user_id', $subject->getKey())->whereNull('revoked_at')->update(['revoked_at' => $now]);
+            $this->audit($request, $actorUserId, $subject, 'user.password.reset', null, ['password_reset' => true]);
+
+            return $subject;
+        }, attempts: 3);
+
+        if ($subject === null) {
+            return $this->failure($request, 404, 'No se encontró el usuario.', ['user' => ['El usuario solicitado no existe.']]);
+        }
+
+        return $this->success($request, 'Contraseña restablecida. Se cerraron las sesiones existentes.', $subject->only(['id', 'name', 'email']));
     }
 
     public function deactivate(Request $request, string $user): JsonResponse

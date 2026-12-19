@@ -28,7 +28,7 @@ class ReplaceUserPermissionsRequest extends FormRequest
                 'min:1',
                 Rule::exists('permissions', 'id')->where('is_active', true),
             ],
-            'assignments.*.scope_type' => ['required', Rule::in(['global', 'branch'])],
+            'assignments.*.scope_type' => ['required', Rule::in(['global', 'branch', 'warehouse', 'cash'])],
             'assignments.*.scope_id' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'assignments.*.effect' => ['required', Rule::in(['allow', 'deny'])],
         ];
@@ -57,6 +57,13 @@ class ReplaceUserPermissionsRequest extends FormRequest
                     $validator->errors()->add(
                         "assignments.{$index}.scope_id",
                         'El alcance branch requiere un identificador de sucursal.',
+                    );
+                }
+
+                if (in_array($scopeType, ['warehouse', 'cash'], true) && $scopeId === null) {
+                    $validator->errors()->add(
+                        "assignments.{$index}.scope_id",
+                        "El alcance {$scopeType} requiere un identificador.",
                     );
                 }
 

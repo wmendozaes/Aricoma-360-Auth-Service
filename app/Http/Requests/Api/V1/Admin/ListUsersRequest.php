@@ -9,6 +9,20 @@ use Illuminate\Http\Exceptions\HttpResponseException;
 
 class ListUsersRequest extends FormRequest
 {
+    protected function prepareForValidation(): void
+    {
+        $status = $this->input('is_active');
+
+        if (is_string($status)) {
+            $normalized = strtolower(trim($status));
+            if (in_array($normalized, ['active', 'true', '1'], true)) {
+                $this->merge(['is_active' => true]);
+            } elseif (in_array($normalized, ['inactive', 'false', '0'], true)) {
+                $this->merge(['is_active' => false]);
+            }
+        }
+    }
+
     public function authorize(): bool
     {
         return true;
@@ -21,6 +35,10 @@ class ListUsersRequest extends FormRequest
     {
         return [
             'search' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'name' => ['sometimes', 'nullable', 'string', 'max:100'],
+            'email' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'is_active' => ['sometimes', 'nullable', 'boolean'],
+            'page' => ['sometimes', 'integer', 'min:1'],
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
         ];
     }
