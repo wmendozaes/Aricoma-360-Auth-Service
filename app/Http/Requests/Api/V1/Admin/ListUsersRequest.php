@@ -38,6 +38,8 @@ class ListUsersRequest extends FormRequest
             'name' => ['sometimes', 'nullable', 'string', 'max:100'],
             'email' => ['sometimes', 'nullable', 'string', 'max:255'],
             'is_active' => ['sometimes', 'nullable', 'boolean'],
+            'ids' => ['sometimes', 'array', 'max:100'],
+            'ids.*' => ['integer', 'min:1'],
             'page' => ['sometimes', 'integer', 'min:1'],
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
         ];

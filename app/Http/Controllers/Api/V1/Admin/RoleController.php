@@ -294,6 +294,10 @@ class RoleController extends Controller
 
             if ($oldPermissionIds !== $permissionIds) {
                 $subject->permissions()->sync($permissionIds);
+                $userIds = DB::table('user_roles')->where('role_id', $subject->getKey())->distinct()->pluck('user_id');
+                $now = now();
+                RefreshToken::query()->whereIn('user_id', $userIds)->whereNull('revoked_at')->update(['revoked_at' => $now]);
+                UserSession::query()->whereIn('user_id', $userIds)->whereNull('revoked_at')->update(['revoked_at' => $now]);
                 $this->audit(
                     $request,
                     $actorUserId,

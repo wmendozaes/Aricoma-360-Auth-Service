@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\V1\Admin\UserController;
 use App\Http\Controllers\Api\V1\Admin\UserPermissionAssignmentController;
 use App\Http\Controllers\Api\V1\Admin\UserRoleAssignmentController;
 use App\Http\Controllers\Api\V1\Auth\JwksController;
+use App\Http\Controllers\Api\V1\Auth\CurrentUserController;
 use App\Http\Controllers\Api\V1\Auth\LoginController;
 use App\Http\Controllers\Api\V1\Auth\LogoutAllController;
 use App\Http\Controllers\Api\V1\Auth\LogoutController;
@@ -38,6 +39,8 @@ Route::prefix('v1')
             ->name('api.v1.auth.logout_all');
 
         Route::middleware(AuthenticateAccessToken::class)->group(function (): void {
+            Route::get('/auth/me', CurrentUserController::class)
+                ->name('api.v1.auth.me');
             Route::patch('/auth/password', OwnPasswordController::class)
                 ->name('api.v1.auth.password.change');
             Route::get('/menus', [MenuController::class, 'index'])

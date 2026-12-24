@@ -27,6 +27,10 @@ class UserController extends Controller
             ->select(['id', 'name', 'email', 'is_active', 'created_at'])
             ->orderBy('id');
 
+        if (is_array($validated['ids'] ?? null) && $validated['ids'] !== []) {
+            $query->whereIn('id', $validated['ids']);
+        }
+
         if (is_string($validated['search'] ?? null) && $validated['search'] !== '') {
             $search = $validated['search'];
             $query->where(function ($query) use ($search): void {
