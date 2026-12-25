@@ -16,7 +16,6 @@ class PurchaseAccessSeeder extends Seeder
         'suppliers.update' => ['Actualizar proveedores', 'purchases'],
         'purchases.view' => ['Consultar compras y saldos de proveedores', 'purchases'],
         'purchases.pay' => ['Registrar pagos a proveedores', 'purchases'],
-        'purchases.return' => ['Registrar devoluciones a proveedores', 'purchases'],
     ];
 
     public function run(): void

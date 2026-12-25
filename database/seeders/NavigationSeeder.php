@@ -35,22 +35,16 @@ class NavigationSeeder extends Seeder
         'inventory.movements' => ['inventory', 'Kardex', '/inventory/kardex', 'pi pi-list', 20, ['inventory.view']],
         'inventory.transfers' => ['inventory', 'Transferencias entre almacenes', '/inventory/transfers', 'pi pi-sync', 30, ['inventory.transfer']],
         'inventory.counts' => ['inventory', 'Conteo fisico', '/inventory/counts', 'pi pi-clipboard', 40, ['inventory.adjust']],
-        'purchases.purchases' => ['purchases', 'Ordenes de compra', '/purchases/orders', 'pi pi-shopping-cart', 10, ['purchases.view']],
-        'purchases.receipts' => ['purchases', 'Recepciones de compra', '/purchases/receipts', 'pi pi-inbox', 20, ['purchase_receipts.view']],
-        'purchases.returns' => ['purchases', 'Devoluciones a proveedores', '/purchases/returns', 'pi pi-replay', 30, ['purchase_returns.view']],
-        'purchases.invoices' => ['purchases', 'Facturas de compra', '/purchases/invoices', 'pi pi-file', 35, ['purchase_invoices.view']],
-        'purchases.expenses' => ['purchases', 'Gastos de compra', '/purchases/expenses', 'pi pi-wallet', 38, ['purchase_expenses.view']],
-        'purchases.suppliers' => ['purchases', 'Proveedores', '/purchases/suppliers', 'pi pi-truck', 40, ['suppliers.view']],
+        'purchases.purchases' => ['purchases', 'Ordenes', '/purchases/orders', 'pi pi-shopping-cart', 10, ['purchases.view']],
+        'purchases.receipts' => ['purchases', 'Recepciones', '/purchases/receipts', 'pi pi-inbox', 20, ['purchase_receipts.view']],
+        'purchases.suppliers' => ['customer_management', 'Proveedores', '/purchases/suppliers', 'pi pi-truck', 30, ['suppliers.view']],
         'purchases.payables' => ['accounts', 'Cuentas por pagar', '/purchases/payables', 'pi pi-wallet', 10, ['payables.view']],
-        'purchases.payment_reconciliation' => ['purchases', 'Conciliacion de pagos', '/purchases/payment-reconciliation', 'pi pi-check-circle', 55, ['supplier_payments.view']],
-        'purchases.requisitions' => ['purchases', 'Requisiciones de compra', '/purchases/requisitions', 'pi pi-file-edit', 60, ['purchase_requisitions.view']],
-        'purchases.quotations' => ['purchases', 'Cotizaciones de compra', '/purchases/quotations', 'pi pi-file', 70, ['purchase_quotations.view']],
         'administration.users' => ['administration', 'Usuarios', '/administration/users', 'pi pi-users', 10, ['users.view']],
         'administration.roles' => ['administration', 'Roles', '/administration/roles', 'pi pi-id-card', 20, ['roles.view']],
         'administration.permissions' => ['administration', 'Permisos', '/administration/permissions', 'pi pi-key', 30, ['permissions.view']],
         'administration.menus' => ['administration', 'Menús', '/administration/menus', 'pi pi-bars', 40, ['menus.view']],
-        'administration.branches' => ['administration', 'Sucursales', '/admin/branches', 'pi pi-building', 50, ['branches.view']],
-        'administration.warehouses' => ['administration', 'Almacenes', '/admin/warehouses', 'pi pi-warehouse', 60, ['warehouses.view']],
+        'administration.branches' => ['administration', 'Sucursales', '/administration/branches', 'pi pi-building', 50, ['branches.view']],
+        'administration.warehouses' => ['administration', 'Almacenes', '/administration/warehouses', 'pi pi-warehouse', 60, ['warehouses.view']],
         'administration.parameters' => ['administration', 'Parámetros del sistema', '/admin/parameters', 'pi pi-sliders-h', 70, ['parameters.view']],
         'administration.audit' => ['administration', 'Auditoría', '/admin/audit', 'pi pi-history', 80, ['audit.view']],
     ];
@@ -68,12 +62,27 @@ class NavigationSeeder extends Seeder
         'sales.cash', 'sales.cash_registers', 'sales.pos', 'sales.history', 'sales.quotes',
         'sales.receivables', 'sales.invoices', 'sales.returns', 'sales.orders',
         'sales.deliveries', 'sales.customers', 'sales.customer_groups', 'purchases.payables',
+        'purchases.purchases', 'purchases.receipts', 'purchases.suppliers', 'administration.branches', 'administration.warehouses',
         'inventory.counts',
+    ];
+
+    private const REMOVED_ITEMS = [
+        'purchases.returns',
+        'purchases.invoices',
+        'purchases.payment_reconciliation',
+        'purchases.requisitions',
+        'purchases.quotations',
+        'purchases.expenses',
     ];
 
     public function run(): void
     {
         DB::transaction(function (): void {
+            Menu::query()->whereIn('code', self::REMOVED_ITEMS)->get()->each(function (Menu $menu): void {
+                $menu->permissions()->detach();
+                $menu->forceFill(['is_active' => false])->save();
+            });
+
             foreach (self::ITEMS as $code => [$moduleCode, $label, $route, $icon, $sortOrder, $permissionCodes]) {
                 $parent = $moduleCode === null
                     ? null
@@ -125,7 +134,7 @@ class NavigationSeeder extends Seeder
                 // menu is first created. Purchase planning entries are synced
                 // on every run because earlier versions may have created them
                 // without their required view permission.
-                if (in_array($code, [...self::RESTRUCTURED_ITEMS, 'purchases.receipts', 'purchases.returns', 'purchases.requisitions', 'purchases.quotations', 'purchases.payment_reconciliation', 'inventory.transfers'], true)) {
+                if (in_array($code, [...self::RESTRUCTURED_ITEMS, 'purchases.receipts', 'inventory.transfers'], true)) {
                     $permissions = Permission::query()
                         ->whereIn('code', $permissionCodes)
                         ->get(['id', 'code']);
